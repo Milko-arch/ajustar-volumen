@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Control de Volumen MP3</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        body {
+            font-family: "Inter", sans-serif;
+            background-color: #f0f4f8;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            background-color: #ffffff;
+            border-radius: 1.5rem; /* rounded-xl */
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); /* shadow-lg */
+            padding: 2.5rem; /* p-10 */
+            width: 100%;
+            max-width: 800px;
+            text-align: center;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 8px;
+            background: #d1d5db;
+            outline: none;
+            opacity: 0.7;
+            transition: opacity .15s ease-in-out;
+            border-radius: 9999px; /* rounded-full */
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            background: #4f46e5;
+            cursor: pointer;
+            border-radius: 50%;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            background: #4f46e5;
+            cursor: pointer;
+            border-radius: 50%;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .file-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background-color: #f9fafb;
+            padding: 0.75rem 1rem;
+            border-radius: 0.75rem; /* rounded-lg */
+            margin-bottom: 0.5rem;
+            border: 1px solid #e5e7eb;
+        }
+        .message-box {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background-color: #10b981; /* green-500 */
+            color: white;
+            padding: 1rem 1.5rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            z-index: 1000;
+            display: none;
+            opacity: 0;
+            transition: opacity 0.3s ease-in-out;
+        }
+        .message-box.show {
+            display: block;
+            opacity: 1;
+        }
+        .drag-over {
+            border-color: #4f46e5; /* indigo-600 */
+            background-color: #e0e7ff; /* indigo-100 */
+        }
+    </style>
+</head>
+<body class="bg-gray-100 p-6 flex items-center justify-center min-h-screen">
+    <div class="container bg-white rounded-xl shadow-lg p-10 max-w-2xl w-full">
+        <h1 class="text-4xl font-extrabold text-indigo-700 mb-6">Control de Volumen MP3</h1>
+        <p class="text-gray-600 mb-8">Sube archivos MP3, ajusta su volumen y descárgalos.</p>
+
+        <!-- File Upload Section -->
+        <div id="uploadArea" class="mb-8 p-6 border-2 border-dashed border-gray-300 rounded-lg bg-gray-50 hover:bg-gray-100 transition duration-300">
+            <label for="mp3FileInput" class="cursor-pointer text-indigo-600 hover:text-indigo-800 font-semibold flex flex-col items-center justify-center space-y-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 0115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                </svg>
+                <span>Arrastra y suelta archivos MP3 aquí, o haz clic para seleccionar</span>
+            </label>
+            <input type="file" id="mp3FileInput" class="hidden" multiple accept=".mp3">
+        </div>
+
+        <!-- Volume Slider Section -->
+        <div class="mb-8">
+            <label for="volumeSlider" class="block text-left text-lg font-medium text-gray-700 mb-3">
+                Volumen Global: <span id="volumePercentage" class="text-indigo-600 font-bold">100%</span>
+            </label>
+            <input type="range" id="volumeSlider" min="10" max="500" value="100" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <button id="applyVolumeButton" class="mt-4 w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition duration-300 transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                Aplicar Volumen a Archivos
+            </button>
+        </div>
+
+        <!-- File List and Playback Section -->
+        <div id="fileList" class="space-y-3 mb-8 text-left">
+            <!-- MP3 files will be listed here -->
+            <p id="noFilesMessage" class="text-gray-500 italic">No hay archivos MP3 cargados.</p>
+        </div>
+
+        <!-- Download All Button -->
+        <button id="downloadAllButton" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-lg transition duration-300 transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+            Descargar todo como ZIP
+        </button>
+
+        <!-- Message Box -->
+        <div id="messageBox" class="message-box"></div>
+    </div>
+
+    <script type="module">
+        const mp3FileInput = document.getElementById('mp3FileInput');
+        const fileListDiv = document.getElementById('fileList');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const volumePercentageSpan = document.getElementById('volumePercentage');
+        const downloadAllButton = document.getElementById('downloadAllButton');
+        const noFilesMessage = document.getElementById('noFilesMessage');
+        const messageBox = document.getElementById('messageBox');
+        const applyVolumeButton = document.getElementById('applyVolumeButton');
+        const uploadArea = document.getElementById('uploadArea');
+
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        let currentPlayingSource = null;
+        let currentPlayingGainNode = null;
+        let files = []; // Stores { file: File, buffer: AudioBuffer, gain: number, element: HTMLElement }
+
+        // --- Utility Functions ---
+        function showMessage(message, type = 'success', duration = 3000) {
+            messageBox.textContent = message;
+            messageBox.className = 'message-box show';
+            if (type === 'error') {
+                messageBox.style.backgroundColor = '#ef4444'; // red-500
+            } else {
+                messageBox.style.backgroundColor = '#10b981'; // green-500
+            }
+
+            setTimeout(() => {
+                messageBox.classList.remove('show');
+            }, duration);
+        }
+
+        const delay = ms => new Promise(res => setTimeout(res, ms));
+
+        /**
+         * Applies gain directly to the samples of an AudioBuffer and resamples it.
+         * This manual approach ensures the volume modification is explicit and reliable.
+         * @param {AudioBuffer} originalBuffer The original buffer.
+         * @param {number} gain The gain multiplier (e.g., 1.5 for 150%).
+         * @param {number} targetSampleRate The desired sample rate (e.g., 44100).
+         * @returns {Promise<AudioBuffer>} A new AudioBuffer with gain and resampling applied.
+         */
+        async function applyGainAndResample(originalBuffer, gain, targetSampleRate) {
+            // Step 1: Resample the buffer to a consistent sample rate using an OfflineAudioContext.
+            const duration = originalBuffer.duration;
+            const numberOfChannels = originalBuffer.numberOfChannels;
+            const offlineCtx = new OfflineAudioContext(numberOfChannels, duration * targetSampleRate, targetSampleRate);
+            const source = offlineCtx.createBufferSource();
+            source.buffer = originalBuffer;
+            source.connect(offlineCtx.destination);
+            source.start(0);
+            const resampledBuffer = await offlineCtx.startRendering();
+
+            // Step 2: Create a new buffer to store the gain-adjusted samples.
+            const length = resampledBuffer.length;
+            const processedBuffer = audioContext.createBuffer(numberOfChannels, length, targetSampleRate);
+
+            // Step 3: Loop through each sample, apply gain directly, and copy to the new buffer.
+            for (let channel = 0; channel < numberOfChannels; channel++) {
+                const inputData = resampledBuffer.getChannelData(channel);
+                const outputData = processedBuffer.getChannelData(channel);
+                for (let i = 0; i < length; i++) {
+                    outputData[i] = inputData[i] * gain;
+                }
+            }
+
+            return processedBuffer;
+        }
+
+        /**
+         * Encodes a final, processed AudioBuffer to an MP3 Blob.
+         * @param {AudioBuffer} audioBuffer The processed audio buffer to convert.
+         * @returns {Blob} A Blob representing the MP3 file.
+         */
+        function encodeToMp3Blob(audioBuffer) {
+            const channels = audioBuffer.numberOfChannels;
+            const sampleRate = audioBuffer.sampleRate;
+            const kbps = 128; // Standard bitrate
+            const mp3encoder = new lamejs.Mp3Encoder(channels, sampleRate, kbps);
+            const mp3Data = [];
+            const maxVal = Math.pow(2, 15) - 1;
+
+            const pcmChannels = [];
+            for (let ch = 0; ch < channels; ch++) {
+                const channelData = audioBuffer.getChannelData(ch);
+                const pcm = new Int16Array(channelData.length);
+                for (let i = 0; i < channelData.length; i++) {
+                    // Gain is already applied. Convert float sample to 16-bit integer.
+                    let sample = channelData[i];
+                    sample = Math.max(-1, Math.min(1, sample)); // Clamp to prevent clipping
+                    pcm[i] = sample * maxVal;
+                }
+                pcmChannels.push(pcm);
+            }
+            
+            const sampleBlockSize = 1152; // Encoder's block size
+            for (let i = 0; i < pcmChannels[0].length; i += sampleBlockSize) {
+                const leftChunk = pcmChannels[0].subarray(i, i + sampleBlockSize);
+                let mp3buf;
+                if (channels > 1) {
+                    const rightChunk = pcmChannels[1].subarray(i, i + sampleBlockSize);
+                    mp3buf = mp3encoder.encodeBuffer(leftChunk, rightChunk);
+                } else {
+                    mp3buf = mp3encoder.encodeBuffer(leftChunk);
+                }
+                
+                if (mp3buf.length > 0) {
+                    mp3Data.push(mp3buf);
+                }
+            }
+            const mp3buf = mp3encoder.flush();
+            if (mp3buf.length > 0) {
+                mp3Data.push(mp3buf);
+            }
+
+            return new Blob(mp3Data, { type: 'audio/mpeg' });
+        }
+
+        async function handleFiles(fileList) {
+            const selectedFiles = Array.from(fileList).filter(f => f.type === 'audio/mpeg' || f.name.toLowerCase().endsWith('.mp3'));
+            
+            if (selectedFiles.length === 0) {
+                if (fileList.length > 0) showMessage("Por favor, selecciona solo archivos MP3.", 'error');
+                return;
+            }
+            
+            files = []; 
+            fileListDiv.innerHTML = '';
+            noFilesMessage.classList.add('hidden');
+            downloadAllButton.disabled = true;
+
+            for (const file of selectedFiles) {
+                const fileIndex = files.length;
+                const fileItemDiv = document.createElement('div');
+                fileItemDiv.className = 'file-item';
+                fileItemDiv.innerHTML = `
+                    <span class="truncate w-1/3">${file.name}</span>
+                    <div class="flex items-center space-x-2">
+                        <button class="play-button bg-green-500 hover:bg-green-600 text-white p-2 rounded-full shadow-md transition duration-200">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" />
+                            </svg>
+                        </button>
+                        <span class="current-file-volume text-sm text-gray-700">Volumen: 100%</span>
+                    </div>
+                `;
+                fileListDiv.appendChild(fileItemDiv);
+
+                try {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+
+                    files.push({ file, buffer: audioBuffer, gain: 1.0, element: fileItemDiv });
+
+                    const playButton = fileItemDiv.querySelector('.play-button');
+                    const currentFileVolumeSpan = fileItemDiv.querySelector('.current-file-volume');
+                    playButton.addEventListener('click', () => togglePlay(fileIndex, playButton, currentFileVolumeSpan));
+                    
+                    showMessage(`Archivo "${file.name}" cargado.`, 'success');
+                } catch (error) {
+                    console.error('Error al procesar el archivo de audio:', error);
+                    fileItemDiv.innerHTML = `<span class="text-red-500">${file.name} - Error al cargar el archivo.</span>`;
+                    showMessage(`Error al cargar "${file.name}".`, 'error');
+                }
+            }
+            if (files.length > 0) {
+                downloadAllButton.disabled = false;
+                applyVolumeButton.disabled = false;
+            } else {
+                noFilesMessage.classList.remove('hidden');
+            }
+        }
+
+
+        // --- Event Listeners ---
+        mp3FileInput.addEventListener('change', (event) => handleFiles(event.target.files));
+
+        // Drag and Drop Listeners
+        uploadArea.addEventListener('dragover', (event) => {
+            event.preventDefault();
+            uploadArea.classList.add('drag-over');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('drag-over');
+        });
+
+        uploadArea.addEventListener('drop', (event) => {
+            event.preventDefault();
+            uploadArea.classList.remove('drag-over');
+            handleFiles(event.dataTransfer.files);
+        });
+
+        volumeSlider.addEventListener('input', () => {
+            const newVolumePercentage = parseInt(volumeSlider.value, 10);
+            volumePercentageSpan.textContent = `${newVolumePercentage}%`;
+
+            if (currentPlayingGainNode) {
+                currentPlayingGainNode.gain.setValueAtTime(newVolumePercentage / 100, audioContext.currentTime);
+            }
+        });
+
+        applyVolumeButton.addEventListener('click', () => {
+            if (files.length === 0) {
+                showMessage("No hay archivos para aplicar el volumen.", 'error');
+                return;
+            }
+            const newVolumePercentage = parseInt(volumeSlider.value, 10);
+            const newGain = newVolumePercentage / 100;
+
+            files.forEach(fileData => {
+                fileData.gain = newGain;
+                fileData.element.querySelector('.current-file-volume').textContent = `Volumen: ${newVolumePercentage}%`;
+            });
+            showMessage(`Volumen (${newVolumePercentage}%) aplicado a todos los archivos.`, 'success');
+        });
+
+        async function togglePlay(fileIndex, button, volumeDisplaySpan) {
+            const fileData = files[fileIndex];
+            const appliedGain = fileData.gain;
+            const appliedVolumePercentage = Math.round(appliedGain * 100);
+
+            if (currentPlayingSource && currentPlayingSource.fileIndex === fileIndex && currentPlayingSource.playbackState === "playing") {
+                currentPlayingSource.stop();
+                return;
+            }
+            
+            if (currentPlayingSource) {
+                currentPlayingSource.stop();
+            }
+
+            const source = audioContext.createBufferSource();
+            source.buffer = fileData.buffer;
+            const gainNode = audioContext.createGain();
+            gainNode.gain.value = appliedGain;
+            source.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+
+            source.start(0);
+
+            source.playbackState = "playing";
+            source.fileIndex = fileIndex;
+            
+            button.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8 7a1 1 0 00-1 1v4a1 1 0 001 1h.5a1 1 0 001-1V8a1 1 0 00-1-1H8zm4 0a1 1 0 00-1 1v4a1 1 0 001 1h.5a1 1 0 001-1V8a1 1 0 00-1-1H12z" clip-rule="evenodd" /></svg>`;
+            volumeDisplaySpan.textContent = `Volumen: ${appliedVolumePercentage}% (Reproduciendo)`;
+
+            currentPlayingSource = source;
+            currentPlayingGainNode = gainNode;
+
+            source.onended = () => {
+                button.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>`;
+                volumeDisplaySpan.textContent = `Volumen: ${appliedVolumePercentage}%`;
+
+                if (currentPlayingSource === source) {
+                    currentPlayingSource = null;
+                    currentPlayingGainNode = null;
+                }
+            };
+        }
+
+        downloadAllButton.addEventListener('click', async () => {
+            if (files.length === 0) {
+                showMessage("No hay archivos para descargar.", 'error');
+                return;
+            }
+
+            showMessage("Creando archivo ZIP...", 'success', 5000);
+            downloadAllButton.disabled = true;
+            downloadAllButton.textContent = "Procesando...";
+
+            if (currentPlayingSource) {
+                currentPlayingSource.stop();
+            }
+
+            const zip = new JSZip();
+            const folder = zip.folder("volumen ajustado");
+
+            for (const fileData of files) {
+                showMessage(`Procesando: ${fileData.file.name}...`, 'success', 2000);
+                const targetSampleRate = 44100;
+                const processedBuffer = await applyGainAndResample(fileData.buffer, fileData.gain, targetSampleRate);
+                const mp3Blob = encodeToMp3Blob(processedBuffer);
+                folder.file(fileData.file.name, mp3Blob);
+            }
+            
+            showMessage("Generando ZIP y descargando...", 'success');
+            try {
+                const content = await zip.generateAsync({ type: "blob" });
+                const url = URL.createObjectURL(content);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = "volumen_ajustado.zip";
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showMessage("¡Descarga completada!", 'success');
+            } catch (err) {
+                 console.error("Error creating ZIP file", err);
+                 showMessage("Error al crear el archivo ZIP.", 'error');
+            } finally {
+                downloadAllButton.disabled = false;
+                downloadAllButton.textContent = "Descargar todo como ZIP";
+            }
+        });
+
+
+        if (files.length === 0) {
+            noFilesMessage.classList.remove('hidden');
+            downloadAllButton.disabled = true;
+            applyVolumeButton.disabled = true;
+        }
+    </script>
+</body>
+</html>
+
